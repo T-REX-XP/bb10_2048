@@ -27,6 +27,13 @@ pub struct Game {
     random: u64,
 }
 
+pub struct Slide {
+    pub before: [u32; CELLS],
+    pub destinations: [usize; CELLS],
+    pub merged: u16,
+    pub spawned: usize,
+}
+
 impl Game {
     pub fn new(seed: u64) -> Self {
         let mut game = Self {
@@ -68,36 +75,51 @@ impl Game {
     }
 
     pub fn slide(&mut self, direction: Direction) -> bool {
+        self.slide_with_motion(direction).is_some()
+    }
+
+    pub fn slide_with_motion(&mut self, direction: Direction) -> Option<Slide> {
         let previous = self.cells;
+        let mut destinations = core::array::from_fn(|index| index);
+        let mut merged_cells = 0;
         for lane in 0..SIDE {
-            let line = core::array::from_fn(|depth| previous[direction.index(lane, depth)]);
-            let (merged, points) = collapse(line);
-            self.score += points;
-            self.reached_goal |= merged.contains(&2048);
-            for (depth, tile) in merged.into_iter().enumerate() {
-                self.cells[direction.index(lane, depth)] = tile;
+            let indices = core::array::from_fn(|depth| direction.index(lane, depth));
+            let line = indices.map(|index| previous[index]);
+            let collapsed = collapse(line);
+            self.score += collapsed.points;
+            self.reached_goal |= collapsed.tiles.contains(&2048);
+            for (depth, index) in indices.into_iter().enumerate() {
+                self.cells[index] = collapsed.tiles[depth];
+                destinations[index] = indices[collapsed.destination[depth]];
+                if collapsed.merged & (1 << depth) != 0 {
+                    merged_cells |= 1 << index;
+                }
             }
         }
         if self.cells == previous {
-            return false;
+            return None;
         }
-        self.spawn();
-        true
+        Some(Slide {
+            before: previous,
+            destinations,
+            merged: merged_cells,
+            spawned: self.spawn(),
+        })
     }
 
-    fn spawn(&mut self) {
+    fn spawn(&mut self) -> usize {
         let empty_count = self.cells.iter().filter(|&&tile| tile == 0).count();
         let slot = self.sample(empty_count as u32) as usize;
         let tile = if self.sample(10) == 0 { 4 } else { 2 };
-        for cell in self
+        let (index, cell) = self
             .cells
             .iter_mut()
-            .filter(|cell| **cell == 0)
-            .skip(slot)
-            .take(1)
-        {
-            *cell = tile;
-        }
+            .enumerate()
+            .filter(|(_, cell)| **cell == 0)
+            .nth(slot)
+            .expect("a changed board has an empty cell");
+        *cell = tile;
+        index
     }
 
     fn sample(&mut self, bound: u32) -> u32 {
@@ -117,21 +139,39 @@ impl Game {
     }
 }
 
-fn collapse(line: [u32; SIDE]) -> ([u32; SIDE], u64) {
-    let mut tiles = line.into_iter().filter(|tile| *tile != 0).peekable();
-    let mut result = [0; SIDE];
-    let mut points = 0;
+struct CollapsedLine {
+    tiles: [u32; SIDE],
+    destination: [usize; SIDE],
+    merged: u8,
+    points: u64,
+}
 
-    for cell in &mut result {
-        let Some(tile) = tiles.next() else { break };
+fn collapse(line: [u32; SIDE]) -> CollapsedLine {
+    let mut tiles = line
+        .into_iter()
+        .enumerate()
+        .filter(|(_, tile)| *tile != 0)
+        .peekable();
+    let mut result = CollapsedLine {
+        tiles: [0; SIDE],
+        destination: [0, 1, 2, 3],
+        merged: 0,
+        points: 0,
+    };
+    for (depth, cell) in result.tiles.iter_mut().enumerate() {
+        let Some((source, tile)) = tiles.next() else {
+            break;
+        };
         *cell = tile;
-        if tiles.peek() == Some(&tile) {
-            tiles.next();
+        result.destination[source] = depth;
+        if let Some((other, _)) = tiles.next_if(|&(_, next)| next == tile) {
+            result.destination[other] = depth;
             *cell = tile * 2;
-            points += u64::from(*cell);
+            result.merged |= 1 << depth;
+            result.points += u64::from(*cell);
         }
     }
-    (result, points)
+    result
 }
 
 #[cfg(test)]
@@ -147,9 +187,25 @@ mod tests {
 
     #[test]
     fn merges_each_original_tile_at_most_once() {
-        assert_eq!(collapse([2, 2, 2, 2]), ([4, 4, 0, 0], 8));
-        assert_eq!(collapse([2, 0, 2, 4]), ([4, 4, 0, 0], 4));
-        assert_eq!(collapse([2, 2, 2, 0]), ([4, 2, 0, 0], 4));
+        for (line, tiles, points) in [
+            ([2, 2, 2, 2], [4, 4, 0, 0], 8),
+            ([2, 0, 2, 4], [4, 4, 0, 0], 4),
+            ([2, 2, 2, 0], [4, 2, 0, 0], 4),
+        ] {
+            let result = collapse(line);
+            assert_eq!((result.tiles, result.points), (tiles, points));
+        }
+    }
+
+    #[test]
+    fn slide_tracks_both_merge_sources_and_distinct_spawn() {
+        let mut game = game_with([2, 0, 2, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let motion = game.slide_with_motion(Direction::Right).unwrap();
+        assert_eq!(&motion.destinations[..4], &[2, 1, 2, 3]);
+        assert_eq!(motion.merged, 1 << 2);
+        assert_ne!(motion.spawned, 2);
+        assert_ne!(motion.spawned, 3);
+        assert!(matches!(game.cells()[motion.spawned], 2 | 4));
     }
 
     #[test]

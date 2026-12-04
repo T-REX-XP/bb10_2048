@@ -1,63 +1,93 @@
 #!/usr/bin/env python3
-"""Render independent launcher and startup PNGs with librsvg and DejaVu Sans."""
+"""Render BB10 launch PNGs, runtime artwork and Manrope glyph coverage."""
 
+from io import BytesIO
+from math import ceil
 from pathlib import Path
 import subprocess
+
+from PIL import Image, ImageDraw, ImageFont
 
 from launch_assets import ICONS, SPLASHES
 
 
 ASSETS = Path(__file__).resolve().parents[1] / 'assets'
+ART = ASSETS / 'art'
 
 
-def graphic(name, x, y, size):
-    source = (ASSETS / 'art' / name).read_text(encoding='utf-8')
-    _, _, body = source.partition('>')
-    viewbox = 128 if name == 'tile-mark.svg' else 64
-    return f'<svg x="{x}" y="{y}" width="{size}" height="{size}" viewBox="0 0 {viewbox} {viewbox}">{body}'
+def vector(svg, width, height):
+    rendered = subprocess.run(['rsvg-convert', '--width', str(width), '--height', str(height)],
+                              input=svg.encode(), stdout=subprocess.PIPE, check=True).stdout
+    return Image.open(BytesIO(rendered)).convert('RGBA')
 
 
-def splash(width, height):
-    scale = width / 720
-    logo_size = 194 * scale
-    center = width / 2
-    logo_top = height / 2 - 180 * scale
-    title_y = logo_top + 259 * scale
-    credit_y = title_y + 83 * scale
-    game_mark = graphic('tile-mark.svg', center - logo_size / 2, logo_top, logo_size)
-    studio_mark = graphic('blackcurrant.svg', center - 106 * scale, credit_y - 26 * scale, 37 * scale)
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
+def font(size, weight):
+    face = ImageFont.truetype(str(ART / 'Manrope.ttf'), size)
+    face.set_variation_by_axes([weight])
+    return face
+
+
+def splash(width, height, app_mark, studio_mark):
+    s = width / 720
+    cx = width / 2
+    cy = height / 2 - 32 * s
+    background = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
   <defs>
-    <radialGradient id="halo">
-      <stop stop-color="#252d49"/>
-      <stop offset="1" stop-color="#0f1421"/>
+    <radialGradient id="light" cx="45%" cy="35%" r="70%">
+      <stop stop-color="#492f53"/><stop offset=".63" stop-color="#291e33"/>
+      <stop offset="1" stop-color="#1b1521"/>
     </radialGradient>
   </defs>
-  <rect width="100%" height="100%" fill="#0f1421"/>
-  <ellipse cx="{center}" cy="{logo_top + logo_size * .58}" rx="{width * .67}"
-    ry="{width * .53}" fill="url(#halo)"/>
-  {game_mark}
-  <text x="{center}" y="{title_y}" text-anchor="middle" fill="#f4f9ff"
-    font-family="DejaVu Sans" font-size="{56 * scale}" font-weight="bold">Tile Foundry</text>
-  <path d="M{center - 22 * scale} {title_y + 25 * scale}h{44 * scale}" stroke="#88efbf"
-    stroke-width="{3 * scale}" stroke-linecap="round"/>
-  {studio_mark}
-  <text x="{center - 58 * scale}" y="{credit_y}" fill="#ded7ef"
-    font-family="DejaVu Sans" font-size="{22 * scale}">by <tspan font-weight="bold">BlackCurrant</tspan></text>
+  <rect width="100%" height="100%" fill="url(#light)"/>
+  <g transform="translate({cx} {cy - 33*s}) scale({s}) rotate(-12)"
+     fill="none" stroke="#9f78ab" stroke-width="1.5">
+    <rect x="-157" y="-157" width="314" height="314" rx="58" opacity=".26"/>
+    <rect x="-191" y="-191" width="382" height="382" rx="73" opacity=".16"/>
+    <rect x="-223" y="-223" width="446" height="446" rx="86" opacity=".08"/>
+  </g>
 </svg>'''
+    image = vector(background, width, height)
+    mark_size = round(207 * s)
+    image.alpha_composite(vector(app_mark, mark_size, mark_size),
+                          (round(cx - mark_size / 2), round(cy - 138 * s)))
+    draw = ImageDraw.Draw(image)
+    draw.text((cx, cy + 132 * s), 'Tile Foundry', font=font(round(67 * s), 800),
+              fill='#fff4f7', anchor='mm')
+    credit = 'by BlackCurrant'
+    credit_font = font(round(26 * s), 650)
+    studio_size = round(37 * s)
+    left = round(cx - (draw.textlength(credit, font=credit_font) + studio_size + 11 * s) / 2)
+    credit_y = round(cy + 213 * s)
+    image.alpha_composite(vector(studio_mark, studio_size, studio_size),
+                          (left, credit_y - studio_size // 2))
+    draw.text((left + studio_size + round(11 * s), credit_y), credit, font=credit_font,
+              fill='#e8caed', anchor='lm')
+    return image.convert('RGB')
 
 
-def render(svg, output, width, height):
-    subprocess.run(['rsvg-convert', '--width', str(width), '--height', str(height),
-                    '--output', str(output)], input=svg.encode(), check=True)
+def atlas(weight):
+    face = font(48, weight)
+    result = bytearray()
+    for code in range(32, 127):
+        letter = chr(code)
+        glyph = Image.new('L', (56, 60))
+        ImageDraw.Draw(glyph).text((0, 41), letter, font=face, fill=255, anchor='ls')
+        result.append(ceil(face.getlength(letter)))
+        result.extend(glyph.tobytes())
+    return result
 
 
 def main():
-    mark = (ASSETS / 'art' / 'tile-mark.svg').read_text(encoding='utf-8')
+    app_mark = (ART / 'tile-mark.svg').read_text(encoding='utf-8')
+    studio_mark = (ART / 'blackcurrant.svg').read_text(encoding='utf-8')
     for path, (width, height) in ICONS.items():
-        render(mark, ASSETS / Path(path).name, width, height)
+        vector(app_mark, width, height).save(ASSETS / Path(path).name, optimize=True)
     for path, (width, height) in SPLASHES.items():
-        render(splash(width, height), ASSETS / Path(path).name, width, height)
+        splash(width, height, app_mark, studio_mark).save(ASSETS / Path(path).name, optimize=True)
+    for basename, svg, size in [('tile-mark', app_mark, 128), ('blackcurrant', studio_mark, 64)]:
+        (ART / f'{basename}.rgba').write_bytes(vector(svg, size, size).tobytes())
+    for name, weight in [('medium', 550), ('bold', 800)]:
+        (ART / f'manrope-{name}.bin').write_bytes(atlas(weight))
 
 
 if __name__ == '__main__':

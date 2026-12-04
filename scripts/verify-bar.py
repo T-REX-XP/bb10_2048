@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from zipfile import ZipFile
 
-from launch_assets import ICONS, SPLASHES, manifest_line
+from launch_assets import ICONS, PACKAGE, SPLASHES, manifest_line
 
 
 def require(condition, message):
@@ -35,6 +35,7 @@ def main(path, version):
         'native/licenses/bb10-rust-Apache-2.0.txt',
         'native/licenses/SDL-LGPL-2.1.txt',
         'native/licenses/TouchControlOverlay-Apache-2.0.txt',
+        'native/licenses/Manrope-OFL.txt',
     } | (ICONS | SPLASHES).keys()
     with ZipFile(path) as bar:
         require(bar.testzip() is None, 'BAR CRC check failed')
@@ -42,6 +43,7 @@ def main(path, version):
         manifest = bar.read('META-INF/MANIFEST.MF').decode()
         for line in (
             'Package-Architecture: armle-v7',
+            f'Package-Name: {PACKAGE}',
             'Application-Name: Tile Foundry',
             'Application-Requires-System: BlackBerry 10/10.3.0.0',
             'Entry-Point-Name: Tile Foundry',
@@ -70,6 +72,9 @@ def main(path, version):
                 require(png[25] == 6, f'{asset} must use RGBA transparency')
         require(bar.getinfo(f'{binary}.sh').external_attr >> 16 & 0o111, 'Launch wrapper is not executable')
         require(bar.getinfo(binary).external_attr >> 16 & 0o111, 'Entry point is not executable')
+        package_id = re.search(r'^Package-Id: (testDev_[\w-]+)$', manifest.replace('\r\n', '\n'), re.MULTILINE)
+        require(package_id and f'BASE=/apps/{PACKAGE}.{package_id[1]}/native' in
+                bar.read(f'{binary}.sh').decode().splitlines(), 'Launch wrapper package identity differs from manifest')
 
         with tempfile.TemporaryDirectory() as tmp:
             executable = Path(bar.extract(binary, tmp))

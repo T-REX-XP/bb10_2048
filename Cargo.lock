@@ -14,7 +14,7 @@ source = "git+https://github.com/p4r4d0xb0x/bb10-rust.git?rev=4d7ffe2a099f9b0239
 
 [[package]]
 name = "tile-foundry"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "bb10-sdl",
  "bbui-core",

@@ -13,7 +13,8 @@ sdl_dir=$(realpath -m "${BB10_SDL_LIB:-$toolchain/sdl}")
 nightly=nightly-2026-12-04
 spec="$upstream/toolkit/spec"
 app=tile-foundry
-version="${BB10_VERSION:-1.0.0.0}"
+version="${BB10_VERSION:-2.0.0.0}"
+export BB10_VERSION="$version"
 
 for library in libc.so.3 libsocket.so.3; do
     test -f "$target_lib/$library" || { echo "Missing $target_lib/$library" >&2; exit 1; }
@@ -100,7 +101,7 @@ python3 "$upstream/toolkit/elf/needed_path_to_soname.py" "$root/out/$app" libSDL
 
 python3 "$root/scripts/pack-bb10.py" "$upstream/toolkit/pack_bar.py" \
     --name "$app" --bin "$root/out/$app" \
-    --pkg com.tilefoundry.game --author tilefoundry --orientation portrait \
+    --author BlackCurrant --orientation portrait \
     --ver "$version" --actions run_native \
     --out "$root/dist" \
     --lib "$sdl_dir/libSDL12.so" --lib "$sdl_dir/libTouchControlOverlay.so" \
@@ -108,6 +109,7 @@ python3 "$root/scripts/pack-bb10.py" "$upstream/toolkit/pack_bar.py" \
     --asset "$upstream/LICENSE-MIT:native/licenses/bb10-rust-MIT.txt" \
     --asset "$upstream/LICENSE-APACHE:native/licenses/bb10-rust-Apache-2.0.txt" \
     --asset "$notices/SDL-LGPL-2.1.txt:native/licenses/SDL-LGPL-2.1.txt" \
-    --asset "$notices/TouchControlOverlay-Apache-2.0.txt:native/licenses/TouchControlOverlay-Apache-2.0.txt"
+    --asset "$notices/TouchControlOverlay-Apache-2.0.txt:native/licenses/TouchControlOverlay-Apache-2.0.txt" \
+    --asset "$root/assets/art/Manrope-OFL.txt:native/licenses/Manrope-OFL.txt"
 
 python3 "$root/scripts/verify-bar.py" "$root/dist/$app.bar" --version "$version"

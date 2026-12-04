@@ -1,12 +1,13 @@
 use bb10_sdl::{DOUBLEBUF, HWSURFACE, INIT_VIDEO};
 use bbui_core::canvas::Canvas;
-use tile_foundry::game::Game;
-use tile_foundry::view::{Action, Layout};
+use tile_foundry::app::{Action, App, Page, Preferences};
+use tile_foundry::view::Layout;
 
 const ACTIVE: u8 = 1;
 const DOWN: u8 = 5;
 const UP: u8 = 6;
 const QUIT: u8 = 12;
+const USER_EVENT: u8 = 24;
 const LEFT_BUTTON: u8 = 1;
 
 // SDL_Surface prefix for the 32-bit SDL 1.2 ABI. SDL owns the pixels.
@@ -31,12 +32,26 @@ extern "C" {
     fn SDL_UnlockSurface(surface: *mut Surface);
     fn SDL_PollEvent(event: *mut u8) -> i32;
     fn SDL_GetError() -> *const u8;
+    fn SDL_GetTicks() -> u32;
     fn SDL_Quit();
     fn setenv(name: *const u8, value: *const u8, overwrite: i32) -> i32;
     fn time(result: *mut i32) -> i32;
     fn usleep(microseconds: u32) -> i32;
     fn write(fd: i32, bytes: *const u8, len: usize) -> isize;
     fn exit(code: i32) -> !;
+    fn fopen(
+        path: *const core::ffi::c_char,
+        mode: *const core::ffi::c_char,
+    ) -> *mut core::ffi::c_void;
+    fn fread(buffer: *mut u8, size: usize, count: usize, stream: *mut core::ffi::c_void) -> usize;
+    fn fwrite(
+        buffer: *const u8,
+        size: usize,
+        count: usize,
+        stream: *mut core::ffi::c_void,
+    ) -> usize;
+    fn fclose(stream: *mut core::ffi::c_void) -> i32;
+    fn rename(from: *const core::ffi::c_char, to: *const core::ffi::c_char) -> i32;
 }
 
 #[no_mangle]
@@ -72,8 +87,9 @@ pub extern "C" fn main() -> i32 {
 
 unsafe fn play(surface: *mut Surface) -> i32 {
     let layout = Layout::new((*surface).width, (*surface).height);
-    let mut game = Game::new(time(core::ptr::null_mut()) as u64);
+    let mut app = App::new(time(core::ptr::null_mut()) as u64, read_preferences());
     let mut dirty = true;
+    let mut previous_frame_animated = false;
     let mut pressed = None;
     let mut event = Event([0; 56]);
 
@@ -90,6 +106,14 @@ unsafe fn play(surface: *mut Surface) -> i32 {
                     pressed = None;
                     dirty |= which != 0;
                 }
+                // The pinned SDL PlayBook driver posts user event code 0 on NAVIGATOR_SWIPE_DOWN.
+                USER_EVENT if [x0, x1, y0, y1] == [0; 4] && app.page == Page::Game => {
+                    pressed = None;
+                    if !app.menu {
+                        app.dispatch(Action::OpenMenu, SDL_GetTicks());
+                        dirty = true;
+                    }
+                }
                 DOWN if button == LEFT_BUTTON && pressed.is_none() => {
                     pressed = Some((which, point))
                 }
@@ -97,13 +121,13 @@ unsafe fn play(surface: *mut Surface) -> i32 {
                     if let Some((contact, start)) = pressed {
                         if contact == which {
                             pressed = None;
-                            match layout.gesture(start, point) {
-                                Some(Action::Move(direction)) => dirty |= game.slide(direction),
-                                Some(Action::Restart) => {
-                                    game.restart();
-                                    dirty = true;
+                            if let Some(action) = layout.gesture(&app, start, point) {
+                                let old = app.preferences;
+                                app.dispatch(action, SDL_GetTicks());
+                                if app.preferences != old {
+                                    app.save_failed = !save_preferences(app.preferences);
                                 }
-                                None => {}
+                                dirty = true;
                             }
                         }
                     }
@@ -112,18 +136,21 @@ unsafe fn play(surface: *mut Surface) -> i32 {
             }
         }
 
-        if dirty {
-            if !draw(surface, &layout, &game) {
+        let now = SDL_GetTicks();
+        let animated = app.animation(now).is_some();
+        if dirty || animated || previous_frame_animated {
+            if !draw(surface, &layout, &app, now) {
                 report_sdl_error();
                 return 1;
             }
             dirty = false;
         }
+        previous_frame_animated = animated;
         usleep(16_000);
     }
 }
 
-unsafe fn draw(surface: *mut Surface, layout: &Layout, game: &Game) -> bool {
+unsafe fn draw(surface: *mut Surface, layout: &Layout, app: &App, now: u32) -> bool {
     if SDL_LockSurface(surface) != 0 {
         return false;
     }
@@ -142,11 +169,36 @@ unsafe fn draw(surface: *mut Surface, layout: &Layout, game: &Game) -> bool {
                 stride,
                 px,
             },
-            game,
+            app,
+            now,
         );
     }
     SDL_UnlockSurface(surface);
     valid && SDL_Flip(surface) == 0
+}
+
+unsafe fn read_preferences() -> Preferences {
+    // Navigator starts the binary in its application sandbox, where data/ is writable.
+    let file = fopen(c"data/tile-foundry.settings".as_ptr(), c"rb".as_ptr());
+    if file.is_null() {
+        return Preferences::default();
+    }
+    let mut bytes = [0; 6];
+    let length = fread(bytes.as_mut_ptr(), 1, bytes.len(), file);
+    fclose(file);
+    Preferences::decode(&bytes[..length])
+}
+
+unsafe fn save_preferences(preferences: Preferences) -> bool {
+    let temporary = c"data/tile-foundry.settings.tmp";
+    let file = fopen(temporary.as_ptr(), c"wb".as_ptr());
+    if file.is_null() {
+        return false;
+    }
+    let bytes = preferences.encode();
+    let complete = fwrite(bytes.as_ptr(), 1, bytes.len(), file) == bytes.len();
+    let closed = fclose(file) == 0;
+    complete && closed && rename(temporary.as_ptr(), c"data/tile-foundry.settings".as_ptr()) == 0
 }
 
 unsafe fn report_sdl_error() {

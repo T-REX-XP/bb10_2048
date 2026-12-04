@@ -6,13 +6,15 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from launch_assets import ICONS, SPLASHES, manifest_line
+from launch_assets import ICONS, PACKAGE, SPLASHES, manifest_line
 
 
 def main(upstream, arguments):
     assets = Path(__file__).resolve().parents[1] / 'assets'
     source = Path(upstream).read_text(encoding='utf-8')
     changes = {
+        'assert pkg_name[:4] == "com.", "BB10 Package-Name must start with \'com.\'"':
+            f'assert pkg_name == {PACKAGE!r}, "Unexpected Tile Foundry package name"',
         'Application-Name: {ARGS.name}': 'Application-Name: Tile Foundry',
         'Entry-Point-Name: {ARGS.name}': 'Entry-Point-Name: Tile Foundry',
         'Application-Description: {ARGS.name} (bb10-rust)':
@@ -37,7 +39,7 @@ def main(upstream, arguments):
     with TemporaryDirectory() as directory:
         packer = Path(directory) / 'pack_bar.py'
         packer.write_text(source, encoding='utf-8')
-        subprocess.run([sys.executable, str(packer), *arguments], check=True)
+        subprocess.run([sys.executable, str(packer), '--pkg', PACKAGE, *arguments], check=True)
 
 
 if __name__ == '__main__':

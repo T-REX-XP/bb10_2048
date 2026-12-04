@@ -1,6 +1,6 @@
 # Tile Foundry
 
-Tile Foundry is a Rust number-merging puzzle for ARM BlackBerry 10 handsets. Swipe on the board to slide its tiles. Equal neighbors merge and add to your score. Reach 2048 and keep playing until the board has no moves left. Tap **New game** to start over.
+Tile Foundry is a Rust number-merging puzzle for ARM BlackBerry 10 handsets. Swipe on the board to slide its tiles. Equal neighbors merge and add to your score. Reach 2048 and keep playing until the board has no moves left. Tap **New game** to start over. Swipe down from the top bezel to reveal **About** and **Settings**. Swipe up or tap below the menu to close it. Settings lets you choose Light or Dark and reduce motion. Those choices persist locally.
 
 | Handset family | Game and splash surface | Launcher tile |
 | --- | --- | --- |
@@ -11,6 +11,8 @@ Tile Foundry is a Rust number-merging puzzle for ARM BlackBerry 10 handsets. Swi
 | Passport and Passport Silver Edition | 1440 × 1440 | 144 × 144 |
 
 The game follows the handset's SDL surface size. BlackBerry 10 selects the launcher tile and **by BlackCurrant** splash from the native BAR manifest. The development build targets BlackBerry 10.3.x. See [BlackBerry 10 UI Guidelines](https://developer.blackberry.com/devzone/files/design/bb10/UI_Guidelines_BlackBerry_10.pdf).
+
+The BAR uses `game2048.blackcurrant.cloud`. BB10 gives it a separate install and settings storage from earlier editions.
 
 ## Build the ARM BAR
 
@@ -32,15 +34,17 @@ The output is `dist/tile-foundry.bar`. The executable and compiler output are in
 
 Branch pushes, pull requests, and manual runs of **Build and release BB10** run the host tests and build the ARM BAR. Download `tile-foundry-bb10-arm` from the workflow run for the BAR and its SHA-256 checksum. The hosted runner copies the two link libraries from a pinned [BB10 toolchain image](https://github.com/xiazy/blackberry10-toolchain).
 
-Push a `vMAJOR.MINOR.PATCH` tag to publish an unsigned GitHub Release after the build passes. For example, pushing `v1.0.1` builds BAR version `1.0.1.0` and attaches `tile-foundry.bar` and `tile-foundry.bar.sha256` to the release. A manual run builds an artifact without publishing a release.
+Push a `vMAJOR.MINOR.PATCH` tag to publish the verified BAR to GitHub Releases and BlackCurrant App World. For example, `v2.0.1` builds BAR version `2.0.1.0`. App World authenticates with the `BB_WORLD_TOKEN` repository secret scoped to the `game2048.blackcurrant.cloud` listing.
+
+Manual runs from `main` can select `upload` to store a draft in App World or `release` to publish it. Enter a version higher than the versions already stored for the listing. The `none` option builds a GitHub Actions artifact only.
 
 ## Run and verify
 
-Run `cargo test --locked` to check the Rust game rules, swipe mapping, and rendering on the handset-sized surfaces. The BAR build checks every launch image's manifest entry, dimensions, and digest. To regenerate the artwork, install `rsvg-convert` and DejaVu Sans, then run `python3 scripts/render-artwork.py`.
+Run `cargo test --locked` to check the Rust game rules, animation data, swipe mapping, navigation, preferences, and rendering on the handset-sized surfaces. The BAR build checks every launch image's manifest entry, dimensions, and digest. To regenerate the artwork and font atlas, install `rsvg-convert` and Python Pillow, then run `python3 scripts/render-artwork.py`.
 
 The BAR is unsigned. The upstream development install workflow uses a BB10 handset in Development Mode with SSH and access to its installer service. Use the `Package-Name` and `Package-Id` printed by the build with that workflow. See [bb10-rust device install notes](https://github.com/p4r4d0xb0x/bb10-rust/blob/4d7ffe2a099f9b02398385e58b62b02e2405232b/docs/05-device-notes.md).
 
-For a handset smoke test, check the Tile Foundry icon in Home and launch the app to see the BlackCurrant splash. Swipe in all four directions, tap **New game**, then minimize, resume, and relaunch. Check that the board and controls fit the screen and respond to touch.
+For a handset smoke test, check the Home icon and the BlackCurrant splash. Swipe on the board, swipe down from the top bezel to reveal the application menu, and visit Settings and About. Change the theme and motion setting, return to the same board, then relaunch to check that your choices are saved.
 
 ## Build inputs
 
