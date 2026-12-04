@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Check the packaged entry point, runtime libraries and manifest digests."""
+
+import base64
+import hashlib
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def readelf(path, *flags):
+    return subprocess.check_output(['llvm-readelf-14', *flags, str(path)], text=True)
+
+
+def main(path):
+    binary = 'native/tile-foundry'
+    assets = {
+        binary,
+        f'{binary}.sh',
+        'config/icon.png',
+        'native/lib/libSDL12.so',
+        'native/lib/libTouchControlOverlay.so',
+        'native/licenses/THIRD-PARTY.md',
+        'native/licenses/bb10-rust-MIT.txt',
+        'native/licenses/bb10-rust-Apache-2.0.txt',
+        'native/licenses/SDL-LGPL-2.1.txt',
+        'native/licenses/TouchControlOverlay-Apache-2.0.txt',
+    }
+    with ZipFile(path) as bar:
+        require(bar.testzip() is None, 'BAR CRC check failed')
+        require(set(bar.namelist()) == assets | {'META-INF/MANIFEST.MF'}, 'Incorrect BAR assets')
+        manifest = bar.read('META-INF/MANIFEST.MF').decode()
+        for line in (
+            'Package-Architecture: armle-v7',
+            'Application-Name: Tile Foundry',
+            'Application-Requires-System: BlackBerry 10/10.3.0.0',
+            'Entry-Point-Name: Tile Foundry',
+            'Entry-Point-Type: Qnx/Elf',
+            f'Entry-Point: app/{binary}.sh',
+            'Entry-Point-Icon: config/icon.png',
+        ):
+            require(line in manifest.splitlines(), f'Missing manifest entry {line}')
+        for asset in assets:
+            digest = base64.urlsafe_b64encode(hashlib.sha512(bar.read(asset)).digest())
+            entry = f'Archive-Asset-Name: {asset}\r\nArchive-Asset-SHA-512-Digest: '
+            require(entry + digest.decode().rstrip('=') in manifest, f'Digest mismatch for {asset}')
+
+        icon = bar.read('config/icon.png')
+        require(icon.startswith(b'\x89PNG\r\n\x1a\n') and struct.unpack_from('>II', icon, 16) == (144, 144),
+                'Expected a 144 × 144 launcher PNG')
+        require(bar.getinfo(f'{binary}.sh').external_attr >> 16 & 0o111, 'Launch wrapper is not executable')
+        require(bar.getinfo(binary).external_attr >> 16 & 0o111, 'Entry point is not executable')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(bar.extract(binary, tmp))
+            header = readelf(executable, '-h')
+            require(re.search(r'Class:\s+ELF32', header) and re.search(r'Machine:\s+ARM\b', header),
+                    'Expected a 32-bit ARM ELF')
+            require(re.search(r'Type:\s+DYN\b', header), 'Expected a position-independent ELF')
+            entry = re.search(r'Entry point address:\s+(0x[0-9a-fA-F]+)', header)
+            require(entry and int(entry[1], 16) != 0, 'ELF has no entry point')
+            headers = readelf(executable, '-l')
+            require('/usr/lib/ldqnx.so.2' in headers, 'ELF is missing the QNX interpreter')
+            dynamic = readelf(executable, '-d')
+            dependencies = re.findall(r'\(NEEDED\).*?\[([^]]+)\]', dynamic)
+            require({'libc.so.3', 'libSDL12.so'} <= set(dependencies), 'Missing QNX libc or SDL dependency')
+            require(all('/' not in library for library in dependencies), 'ELF contains a host library path')
+            require('(SONAME)' not in dynamic, 'Executable advertises a SONAME')
+
+            symbols = readelf(executable, '-sW')
+            require(re.search(r'\b_start$', symbols, re.MULTILINE), 'ELF is missing _start')
+            exports = readelf(executable, '--dyn-syms', '--wide')
+            for name in ('handleKeyboardEvent', 'handle_virtualkeyboard_event', 'indicate_event_input',
+                         'lock_input', 'unlock_input', '__register_frame_info', '__deregister_frame_info',
+                         '__register_frame', '__deregister_frame', '_egl_tls', '_egl_default_context'):
+                require(re.search(rf'\bGLOBAL\s+DEFAULT\s+\d+\s+{name}$', exports, re.MULTILINE),
+                        f'Missing SDL runtime callback {name}')
+
+    print(f'Verified {path} ({Path(path).stat().st_size:,} bytes)')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])

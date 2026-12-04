@@ -1,0 +1,15 @@
+[package]
+name = "tile-foundry"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bbui-core = { git = "https://github.com/p4r4d0xb0x/bb10-rust.git", rev = "4d7ffe2a099f9b02398385e58b62b02e2405232b" }
+
+[target.'cfg(target_os = "none")'.dependencies]
+bb10-sdl = { git = "https://github.com/p4r4d0xb0x/bb10-rust.git", rev = "4d7ffe2a099f9b02398385e58b62b02e2405232b" }
+
+[profile.release]
+opt-level = "s"
+codegen-units = 1
+panic = "abort"
