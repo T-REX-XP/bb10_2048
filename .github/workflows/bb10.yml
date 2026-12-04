@@ -1,0 +1,106 @@
+name: Build and release BB10
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run Rust tests
+        run: |
+          docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/work" \
+            --workdir /work rust:1.100.1-bookworm cargo test --locked
+
+  package:
+    name: Build and verify ARM BAR
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set BAR version
+        run: |
+          version=1.0.0.0
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo 'Expected a version tag in the form vMAJOR.MINOR.PATCH.' >&2
+              exit 1
+            fi
+            version="${GITHUB_REF_NAME#v}.0"
+          fi
+          echo "BB10_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Copy ARM SDK link libraries
+        shell: bash
+        env:
+          SDK_IMAGE: ghcr.io/xiazy/blackberry10-toolchain@sha256:60ce49510a37ed92368cca010bbaabf97b12d209b9fab179e8491b266bb2578f
+        run: |
+          sdk_dir="$RUNNER_TEMP/bb10-arm-libs"
+          mkdir -p "$sdk_dir"
+          docker pull "$SDK_IMAGE"
+          sdk_container=$(docker create "$SDK_IMAGE" /bin/true)
+          trap 'docker rm "$sdk_container" >/dev/null' EXIT
+          for lib in libc.so.3 libsocket.so.3; do
+            docker cp -L "$sdk_container:/opt/bb10-sdk/target/qnx6/armle-v7/lib/$lib" "$sdk_dir/$lib"
+          done
+          docker rm "$sdk_container"
+          trap - EXIT
+          docker image rm "$SDK_IMAGE"
+      - name: Build and verify the BAR
+        run: |
+          docker build --tag tile-foundry-bb10 .
+          docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/work" \
+            --mount "type=bind,source=$RUNNER_TEMP/bb10-arm-libs,target=/bb10-lib,readonly" \
+            --env BB10_TARGET_LIB=/bb10-lib --env BB10_VERSION \
+            tile-foundry-bb10 bash scripts/build-bb10.sh
+      - name: Generate the release checksum
+        working-directory: dist
+        run: sha256sum tile-foundry.bar > tile-foundry.bar.sha256
+      - name: Upload the verified package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tile-foundry-bb10-arm
+          path: |
+            dist/tile-foundry.bar
+            dist/tile-foundry.bar.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: tile-foundry-release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: tile-foundry-bb10-arm
+          path: dist
+      - name: Publish the verified package
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check tile-foundry.bar.sha256
+          gh release create "$GITHUB_REF_NAME" tile-foundry.bar tile-foundry.bar.sha256 \
+            --verify-tag --title "Tile Foundry $GITHUB_REF_NAME" --generate-notes \
+            --notes 'Unsigned ARM development BAR for BlackBerry 10.3.x.'

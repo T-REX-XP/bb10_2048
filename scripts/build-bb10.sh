@@ -13,6 +13,7 @@ sdl_dir=$(realpath -m "${BB10_SDL_LIB:-$toolchain/sdl}")
 nightly=nightly-2026-12-04
 spec="$upstream/toolkit/spec"
 app=tile-foundry
+version="${BB10_VERSION:-1.0.0.0}"
 
 for library in libc.so.3 libsocket.so.3; do
     test -f "$target_lib/$library" || { echo "Missing $target_lib/$library" >&2; exit 1; }
@@ -108,7 +109,7 @@ sed -e 's/Application-Name: {ARGS.name}/Application-Name: Tile Foundry/' \
 
 python3 "$root/out/pack-bar.py" --name "$app" --bin "$root/out/$app" \
     --pkg com.tilefoundry.game --author tilefoundry --orientation portrait \
-    --ver "${BB10_VERSION:-1.0.0.0}" --actions run_native \
+    --ver "$version" --actions run_native \
     --icon "$root/assets/icon.png" --out "$root/dist" \
     --lib "$sdl_dir/libSDL12.so" --lib "$sdl_dir/libTouchControlOverlay.so" \
     --asset "$root/THIRD-PARTY.md:native/licenses/THIRD-PARTY.md" \
@@ -117,4 +118,4 @@ python3 "$root/out/pack-bar.py" --name "$app" --bin "$root/out/$app" \
     --asset "$notices/SDL-LGPL-2.1.txt:native/licenses/SDL-LGPL-2.1.txt" \
     --asset "$notices/TouchControlOverlay-Apache-2.0.txt:native/licenses/TouchControlOverlay-Apache-2.0.txt"
 
-python3 "$root/scripts/verify-bar.py" "$root/dist/$app.bar"
+python3 "$root/scripts/verify-bar.py" "$root/dist/$app.bar" --version "$version"

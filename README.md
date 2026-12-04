@@ -27,6 +27,12 @@ docker run --rm `
 
 The output is `dist/tile-foundry.bar`. The executable and compiler output are in `out/`. The build fetches pinned upstream tooling and SDL libraries into `.toolchain/`. To use your own SDL runtime, mount its directory and set `BB10_SDL_LIB` to that mount. It must contain `libSDL12.so` and `libTouchControlOverlay.so`.
 
+## GitHub Actions
+
+Branch pushes, pull requests, and manual runs of **Build and release BB10** run the host tests and build the ARM BAR. Download `tile-foundry-bb10-arm` from the workflow run for the BAR and its SHA-256 checksum. The hosted runner copies the two link libraries from a pinned [BB10 toolchain image](https://github.com/xiazy/blackberry10-toolchain).
+
+Push a `vMAJOR.MINOR.PATCH` tag to publish an unsigned GitHub Release after the build passes. For example, pushing `v1.0.1` builds BAR version `1.0.1.0` and attaches `tile-foundry.bar` and `tile-foundry.bar.sha256` to the release. A manual run builds an artifact without publishing a release.
+
 ## Run and verify
 
 Run `cargo test --locked` to check the Rust game rules, swipe mapping, and rendering on the handset-sized surfaces.

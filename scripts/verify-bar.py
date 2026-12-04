@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Check the packaged entry point, runtime libraries and manifest digests."""
 
+import argparse
 import base64
 import hashlib
 from pathlib import Path
 import re
 import struct
 import subprocess
-import sys
 import tempfile
 from zipfile import ZipFile
 
@@ -21,7 +21,7 @@ def readelf(path, *flags):
     return subprocess.check_output(['llvm-readelf-14', *flags, str(path)], text=True)
 
 
-def main(path):
+def main(path, version):
     binary = 'native/tile-foundry'
     assets = {
         binary,
@@ -49,6 +49,10 @@ def main(path):
             'Entry-Point-Icon: config/icon.png',
         ):
             require(line in manifest.splitlines(), f'Missing manifest entry {line}')
+        if version is not None:
+            for scope in ('Package', 'Application'):
+                require(f'{scope}-Version: {version}' in manifest.splitlines(),
+                        f'{scope} version does not match {version}')
         for asset in assets:
             digest = base64.urlsafe_b64encode(hashlib.sha512(bar.read(asset)).digest())
             entry = f'Archive-Asset-Name: {asset}\r\nArchive-Asset-SHA-512-Digest: '
@@ -89,4 +93,8 @@ def main(path):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('bar', type=Path)
+    parser.add_argument('--version', help='Expected package and application version')
+    args = parser.parse_args()
+    main(args.bar, args.version)
