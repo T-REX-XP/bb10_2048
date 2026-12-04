@@ -9,9 +9,10 @@ import re
 import struct
 import subprocess
 import tempfile
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from launch_assets import ICONS, PACKAGE, SPLASHES, manifest_line
+from launch_assets import ARCHITECTURE, DESCRIPTOR, ICONS, MIN_OS, PACKAGE, SPLASHES, manifest_line
 
 
 def require(condition, message):
@@ -23,11 +24,31 @@ def readelf(path, *flags):
     return subprocess.check_output(['llvm-readelf-14', *flags, str(path)], text=True)
 
 
+def verify_descriptor(data, manifest):
+    root = ET.fromstring(data)
+    ns = {'q': 'http://www.qnx.com/schemas/application/1.0'}
+    require(root.tag == f'{{{ns["q"]}}}qnx', 'Invalid application descriptor root')
+    for field, expected in (
+        ('q:id', PACKAGE), ('q:configuration/q:platformArchitecture', ARCHITECTURE),
+        ('q:osVersion', MIN_OS), ('q:initialWindow/q:aspectRatio', 'portrait'),
+        ('q:initialWindow/q:autoOrients', 'false'), ('q:permission', 'run_native'),
+    ):
+        require(root.findtext(field, namespaces=ns) == expected, f'Invalid descriptor field {field}')
+    release = root.findtext('q:versionNumber', namespaces=ns)
+    build = root.findtext('q:buildId', namespaces=ns)
+    require(f'Package-Version: {release}.{build}' in manifest, 'Descriptor version differs from the BAR')
+    for field, images in (('icon', ICONS), ('splashScreens', SPLASHES)):
+        declared = [(item.text, item.get('type')) for item in root.findall(f'q:{field}/q:image', ns)]
+        expected = [(Path(asset).name, f'{width}x{height}') for asset, (width, height) in images.items()]
+        require(declared == expected, f'Descriptor {field} differs from packaged artwork')
+
+
 def main(path, version):
     binary = 'native/tile-foundry'
     assets = {
         binary,
         f'{binary}.sh',
+        DESCRIPTOR,
         'native/lib/libSDL12.so',
         'native/lib/libTouchControlOverlay.so',
         'native/licenses/THIRD-PARTY.md',
@@ -41,22 +62,24 @@ def main(path, version):
         require(bar.testzip() is None, 'BAR CRC check failed')
         require(set(bar.namelist()) == assets | {'META-INF/MANIFEST.MF'}, 'Incorrect BAR assets')
         manifest = bar.read('META-INF/MANIFEST.MF').decode()
+        manifest_lines = manifest.splitlines()
         for line in (
-            'Package-Architecture: armle-v7',
+            f'Package-Architecture: {ARCHITECTURE}',
             f'Package-Name: {PACKAGE}',
             'Application-Name: Tile Foundry',
-            'Application-Requires-System: BlackBerry 10/10.3.0.0',
+            f'Application-Requires-System: BlackBerry 10/{MIN_OS}',
             'Entry-Point-Name: Tile Foundry',
             'Entry-Point-Type: Qnx/Elf',
             f'Entry-Point: app/{binary}.sh',
             manifest_line('Icon', ICONS),
             manifest_line('Splash-Screen', SPLASHES),
         ):
-            require(line in manifest.splitlines(), f'Missing manifest entry {line}')
+            require(line in manifest_lines, f'Missing manifest entry {line}')
         if version is not None:
             for scope in ('Package', 'Application'):
-                require(f'{scope}-Version: {version}' in manifest.splitlines(),
+                require(f'{scope}-Version: {version}' in manifest_lines,
                         f'{scope} version does not match {version}')
+        verify_descriptor(bar.read(DESCRIPTOR), manifest_lines)
         for asset in assets:
             digest = base64.urlsafe_b64encode(hashlib.sha512(bar.read(asset)).digest())
             entry = f'Archive-Asset-Name: {asset}\r\nArchive-Asset-SHA-512-Digest: '
