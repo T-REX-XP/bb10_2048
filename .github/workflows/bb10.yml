@@ -78,6 +78,7 @@ jobs:
           docker image rm "$SDK_IMAGE"
       - name: Build and verify the BAR
         run: |
+          mkdir -p dist
           docker build --tag tile-foundry-bb10 .
           docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/work" \
             --mount "type=bind,source=$RUNNER_TEMP/bb10-arm-libs,target=/bb10-lib,readonly" \
