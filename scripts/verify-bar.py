@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 from zipfile import ZipFile
 
+from launch_assets import ICONS, SPLASHES, manifest_line
+
 
 def require(condition, message):
     if not condition:
@@ -26,7 +28,6 @@ def main(path, version):
     assets = {
         binary,
         f'{binary}.sh',
-        'config/icon.png',
         'native/lib/libSDL12.so',
         'native/lib/libTouchControlOverlay.so',
         'native/licenses/THIRD-PARTY.md',
@@ -34,7 +35,7 @@ def main(path, version):
         'native/licenses/bb10-rust-Apache-2.0.txt',
         'native/licenses/SDL-LGPL-2.1.txt',
         'native/licenses/TouchControlOverlay-Apache-2.0.txt',
-    }
+    } | (ICONS | SPLASHES).keys()
     with ZipFile(path) as bar:
         require(bar.testzip() is None, 'BAR CRC check failed')
         require(set(bar.namelist()) == assets | {'META-INF/MANIFEST.MF'}, 'Incorrect BAR assets')
@@ -46,7 +47,8 @@ def main(path, version):
             'Entry-Point-Name: Tile Foundry',
             'Entry-Point-Type: Qnx/Elf',
             f'Entry-Point: app/{binary}.sh',
-            'Entry-Point-Icon: config/icon.png',
+            manifest_line('Icon', ICONS),
+            manifest_line('Splash-Screen', SPLASHES),
         ):
             require(line in manifest.splitlines(), f'Missing manifest entry {line}')
         if version is not None:
@@ -58,9 +60,14 @@ def main(path, version):
             entry = f'Archive-Asset-Name: {asset}\r\nArchive-Asset-SHA-512-Digest: '
             require(entry + digest.decode().rstrip('=') in manifest, f'Digest mismatch for {asset}')
 
-        icon = bar.read('config/icon.png')
-        require(icon.startswith(b'\x89PNG\r\n\x1a\n') and struct.unpack_from('>II', icon, 16) == (144, 144),
-                'Expected a 144 × 144 launcher PNG')
+        for asset, (width, height) in (ICONS | SPLASHES).items():
+            png = bar.read(asset)
+            require(len(png) > 25 and png[:16] == b'\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR',
+                    f'{asset} is not a PNG')
+            require(struct.unpack_from('>II', png, 16) == (width, height),
+                    f'{asset} must be {width} × {height}')
+            if asset in ICONS:
+                require(png[25] == 6, f'{asset} must use RGBA transparency')
         require(bar.getinfo(f'{binary}.sh').external_attr >> 16 & 0o111, 'Launch wrapper is not executable')
         require(bar.getinfo(binary).external_attr >> 16 & 0o111, 'Entry point is not executable')
 

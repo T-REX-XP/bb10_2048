@@ -70,7 +70,7 @@ impl Layout {
                 x: x + side - 31 * unit,
                 y: y + side + 5 * unit,
                 w: 31 * unit,
-                h: 10 * unit,
+                h: 12 * unit,
             },
             unit,
         }
@@ -113,12 +113,12 @@ impl Layout {
         canvas.fill(BACKGROUND);
 
         let x = self.board.x;
-        let y = self.board.y;
         let title_width = self.score.x - x - 2 * unit;
-        let title_size = (unit / 3).max(1);
-        let title_size = title_size.min((title_width / (7 * GLYPH_W as i32)).max(1));
-        text(canvas, (x, y - 15 * unit), b"TILE", title_size, MINT);
-        text(canvas, (x, y - 8 * unit), b"FOUNDRY", title_size, INK);
+        let title = b"Tile Foundry";
+        let title_size =
+            (title_width / (title.len() as i32 * GLYPH_W as i32)).clamp(1, (unit / 2).max(1));
+        let title_top = self.score.centered().1 - GLYPH_H as i32 * title_size / 2;
+        text(canvas, (x, title_top), title, title_size, INK);
 
         self.score.draw(canvas, unit, PANEL);
         let (cx, cy) = self.score.centered();
@@ -158,7 +158,7 @@ impl Layout {
         text(canvas, (x, self.button.y), status, status_size, accent);
         text(
             canvas,
-            (x, self.button.y + 5 * unit),
+            (x, self.button.y + 6 * unit),
             detail,
             status_size,
             MUTED,
@@ -280,6 +280,16 @@ mod tests {
                 assert!(rect.x >= 0 && rect.x + rect.w <= width);
                 assert!(rect.y >= 0 && rect.y + rect.h <= height);
             }
+            assert!(layout.score.y + layout.score.h < layout.board.y);
+            assert!(layout.board.y + layout.board.h < layout.button.y);
+            assert!(layout.button.h >= 48);
+            let button = layout.button.centered();
+            assert_eq!(layout.gesture(button, button), Some(Action::Restart));
+            let (x, y) = layout.board.centered();
+            assert_eq!(
+                layout.gesture((x, y), (x, y - 6 * layout.unit)),
+                Some(Action::Move(Direction::Up))
+            );
             for index in 0..16 {
                 let tile = layout.tile(index);
                 assert!(layout.board.contains((tile.x, tile.y)));

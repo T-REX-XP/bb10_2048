@@ -2,3 +2,4 @@
 /out/
 /dist/
 /.toolchain/
+/scripts/__pycache__/

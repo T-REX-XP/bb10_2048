@@ -98,19 +98,11 @@ python3 "$upstream/toolkit/elf/stripver.py" "$root/out/$app"
 python3 "$upstream/toolkit/elf/fixphdr.py" "$root/out/$app"
 python3 "$upstream/toolkit/elf/needed_path_to_soname.py" "$root/out/$app" libSDL12.so
 
-# The upstream packer uses one name for both the display label and shell paths.
-# Set the display label and system requirement while preserving its archive layout.
-sed -e 's/Application-Name: {ARGS.name}/Application-Name: Tile Foundry/' \
-    -e 's/Entry-Point-Name: {ARGS.name}/Entry-Point-Name: Tile Foundry/' \
-    -e 's/Application-Description: {ARGS.name} (bb10-rust)/Application-Description: Swipe and merge tiles to reach 2048/' \
-    -e 's@BlackBerry 10/10.0.9.0@BlackBerry 10/10.3.0.0@' \
-    -e 's@z.writestr("META-INF/MANIFEST.MF", manifest)@z.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", (2026, 1, 1, 0, 0, 0)), manifest, compress_type=zipfile.ZIP_DEFLATED)@' \
-    "$upstream/toolkit/pack_bar.py" > "$root/out/pack-bar.py"
-
-python3 "$root/out/pack-bar.py" --name "$app" --bin "$root/out/$app" \
+python3 "$root/scripts/pack-bb10.py" "$upstream/toolkit/pack_bar.py" \
+    --name "$app" --bin "$root/out/$app" \
     --pkg com.tilefoundry.game --author tilefoundry --orientation portrait \
     --ver "$version" --actions run_native \
-    --icon "$root/assets/icon.png" --out "$root/dist" \
+    --out "$root/dist" \
     --lib "$sdl_dir/libSDL12.so" --lib "$sdl_dir/libTouchControlOverlay.so" \
     --asset "$root/THIRD-PARTY.md:native/licenses/THIRD-PARTY.md" \
     --asset "$upstream/LICENSE-MIT:native/licenses/bb10-rust-MIT.txt" \
