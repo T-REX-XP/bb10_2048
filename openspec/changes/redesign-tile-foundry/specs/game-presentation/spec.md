@@ -7,7 +7,7 @@ Make the number puzzle easy to read and let players see how each swipe changes t
 ## ADDED Requirements
 
 ### Requirement: Readable tile board
-The game SHALL display the full board, score, current objective, and New game control on every supported handset surface. Tiles SHALL identify values using readable numerals and a consistent color progression in both themes.
+The gameplay screen SHALL display the full board, score, and current objective on every supported handset surface. The gameplay screen SHALL omit the title bar. Tiles SHALL identify values using readable numerals and a consistent color progression in both themes.
 
 #### Scenario: Play on a square or portrait handset
 - **WHEN** the player opens the game in either theme

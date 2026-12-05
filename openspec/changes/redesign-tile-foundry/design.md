@@ -7,7 +7,7 @@ BBM-Go uses Cascades `Menu.definition` and a dedicated `SettingsPage`, sets `Vis
 ## Design decisions
 
 - Use a warm paper light theme and aubergine dark theme with violet as the shared action color. Give tile ranks a numbered progression from pale stone through lilac and warm copper to the violet goal. Use Manrope for both the screen and splash.
-- Let the square board dominate. Keep the header app-wide and the score, New game, and instructions close to the board. Give Settings and About the same shell and explicit Back control.
+- Let the square board dominate the title-free game screen. Keep the score and instructions close to the board. Follow BBM-Go's separation of navigation and app-wide actions with a left drawer for New game and Scores and a top swipe menu for Settings and About. Give Scores, Settings, and About the same shell and explicit Back control.
 - Reuse the studio mark with a new Tile Foundry mark formed from four cut tiles. Use the same silhouette on the icon, splash, header, and About page. Derive PNGs and runtime masks from their vector sources.
 - Capture tile destinations directly from the move rules so animation can follow the same merge path. Complete old motion immediately on new input and provide an instant-update choice.
 - Store appearance and motion in an app-local file. Apply the theme to the entire interface in one redraw.

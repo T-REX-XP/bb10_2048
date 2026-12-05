@@ -37,6 +37,9 @@ def verify_descriptor(data, manifest):
     release = root.findtext('q:versionNumber', namespaces=ns)
     build = root.findtext('q:buildId', namespaces=ns)
     require(f'Package-Version: {release}.{build}' in manifest, 'Descriptor version differs from the BAR')
+    entry = root.find('q:configuration/q:asset[@entry="true"]', ns)
+    require(entry is not None and entry.text == 'tile-foundry' and entry.get('type') == 'Qnx/Elf',
+            'Descriptor must launch the native ELF')
     for field, images in (('icon', ICONS), ('splashScreens', SPLASHES)):
         declared = [(item.text, item.get('type')) for item in root.findall(f'q:{field}/q:image', ns)]
         expected = [(Path(asset).name, f'{width}x{height}') for asset, (width, height) in images.items()]
@@ -47,7 +50,6 @@ def main(path, version):
     binary = 'native/tile-foundry'
     assets = {
         binary,
-        f'{binary}.sh',
         DESCRIPTOR,
         'native/lib/libSDL12.so',
         'native/lib/libTouchControlOverlay.so',
@@ -63,6 +65,9 @@ def main(path, version):
         require(set(bar.namelist()) == assets | {'META-INF/MANIFEST.MF'}, 'Incorrect BAR assets')
         manifest = bar.read('META-INF/MANIFEST.MF').decode()
         manifest_lines = manifest.splitlines()
+        package_id = re.search(r'^Package-Id: (testDev_[\w-]+)\r?$', manifest, re.MULTILINE)
+        require(package_id is not None, 'Missing package ID')
+        app_lib = f'/apps/{PACKAGE}.{package_id[1]}/native/lib'
         for line in (
             f'Package-Architecture: {ARCHITECTURE}',
             f'Package-Name: {PACKAGE}',
@@ -70,7 +75,7 @@ def main(path, version):
             f'Application-Requires-System: BlackBerry 10/{MIN_OS}',
             'Entry-Point-Name: Tile Foundry',
             'Entry-Point-Type: Qnx/Elf',
-            f'Entry-Point: app/{binary}.sh',
+            f'Entry-Point: LD_LIBRARY_PATH={app_lib}:/proc/boot:/base/lib:/base/usr/lib:/usr/lib app/{binary}',
             manifest_line('Icon', ICONS),
             manifest_line('Splash-Screen', SPLASHES),
         ):
@@ -93,11 +98,10 @@ def main(path, version):
                     f'{asset} must be {width} × {height}')
             if asset in ICONS:
                 require(png[25] == 6, f'{asset} must use RGBA transparency')
-        require(bar.getinfo(f'{binary}.sh').external_attr >> 16 & 0o111, 'Launch wrapper is not executable')
         require(bar.getinfo(binary).external_attr >> 16 & 0o111, 'Entry point is not executable')
-        package_id = re.search(r'^Package-Id: (testDev_[\w-]+)$', manifest.replace('\r\n', '\n'), re.MULTILINE)
-        require(package_id and f'BASE=/apps/{PACKAGE}.{package_id[1]}/native' in
-                bar.read(f'{binary}.sh').decode().splitlines(), 'Launch wrapper package identity differs from manifest')
+        digest = base64.urlsafe_b64encode(hashlib.sha512(bar.read(binary)).digest()).decode().rstrip('=')
+        require(f'Archive-Asset-Name: {binary}\r\nArchive-Asset-SHA-512-Digest: {digest}\r\n'
+                'Archive-Asset-Type: Qnx/Elf\r\n' in manifest, 'Installer must mark the ELF executable')
 
         with tempfile.TemporaryDirectory() as tmp:
             executable = Path(bar.extract(binary, tmp))

@@ -1,6 +1,6 @@
 use bb10_sdl::{DOUBLEBUF, HWSURFACE, INIT_VIDEO};
 use bbui_core::canvas::Canvas;
-use tile_foundry::app::{Action, App, Page, Preferences};
+use tile_foundry::app::{Action, App, Menu, Page, Preferences};
 use tile_foundry::view::Layout;
 
 const ACTIVE: u8 = 1;
@@ -27,6 +27,7 @@ struct Event([u8; 56]);
 extern "C" {
     fn SDL_Init(flags: u32) -> i32;
     fn SDL_SetVideoMode(w: i32, h: i32, bpp: i32, flags: u32) -> *mut Surface;
+    fn SDL_ShowCursor(toggle: i32) -> i32;
     fn SDL_Flip(surface: *mut Surface) -> i32;
     fn SDL_LockSurface(surface: *mut Surface) -> i32;
     fn SDL_UnlockSurface(surface: *mut Surface);
@@ -78,6 +79,8 @@ pub extern "C" fn main() -> i32 {
             report_sdl_error();
             1
         } else {
+            // Touch is delivered as mouse events, but the game needs no pointer glyph.
+            SDL_ShowCursor(0);
             play(surface)
         };
         SDL_Quit();
@@ -109,8 +112,8 @@ unsafe fn play(surface: *mut Surface) -> i32 {
                 // The pinned SDL PlayBook driver posts user event code 0 on NAVIGATOR_SWIPE_DOWN.
                 USER_EVENT if [x0, x1, y0, y1] == [0; 4] && app.page == Page::Game => {
                     pressed = None;
-                    if !app.menu {
-                        app.dispatch(Action::OpenMenu, SDL_GetTicks());
+                    if app.menu != Some(Menu::Top) {
+                        app.dispatch(Action::OpenMenu(Menu::Top), SDL_GetTicks());
                         dirty = true;
                     }
                 }
@@ -183,7 +186,7 @@ unsafe fn read_preferences() -> Preferences {
     if file.is_null() {
         return Preferences::default();
     }
-    let mut bytes = [0; 6];
+    let mut bytes = [0; Preferences::ENCODED_LEN + 1];
     let length = fread(bytes.as_mut_ptr(), 1, bytes.len(), file);
     fclose(file);
     Preferences::decode(&bytes[..length])

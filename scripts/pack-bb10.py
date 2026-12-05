@@ -25,7 +25,7 @@ def write_descriptor(path, version):
     ET.SubElement(window, 'autoOrients').text = 'false'
     target = ET.SubElement(root, 'configuration', name='Device')
     ET.SubElement(target, 'platformArchitecture').text = ARCHITECTURE
-    ET.SubElement(target, 'asset', path='tile-foundry.sh', entry='true', type='Qnx/Elf').text = 'tile-foundry.sh'
+    ET.SubElement(target, 'asset', path='tile-foundry', entry='true', type='Qnx/Elf').text = 'tile-foundry'
     ET.SubElement(root, 'permission', system='true').text = 'run_native'
 
     for field, images in (('icon', ICONS), ('splashScreens', SPLASHES)):
@@ -51,6 +51,12 @@ def main(upstream, arguments):
             'Application-Description: Swipe and merge tiles to reach 2048',
         'BlackBerry 10/10.0.9.0': f'BlackBerry 10/{MIN_OS}',
         '    ("config/icon.png", icon, 0o644),\n': '',
+        'f"Entry-Point: app/native/{ARGS.name}" + (".sh" if not ARGS.no_wrapper else ""),':
+            'f"Entry-Point: LD_LIBRARY_PATH={appdir}/lib:{ARGS.libpath_extra} app/native/{ARGS.name}",',
+        '    M.append(f"Archive-Asset-SHA-512-Digest: {digest(data)}")':
+            '    M.append(f"Archive-Asset-SHA-512-Digest: {digest(data)}")\n'
+            '    if name == f"native/{ARGS.name}":\n'
+            '        M.append("Archive-Asset-Type: Qnx/Elf")',
         '    "Entry-Point-Icon: config/icon.png",':
             '    ' + repr(manifest_line('Icon', ICONS)) + ',\n'
             '    ' + repr(manifest_line('Splash-Screen', SPLASHES)) + ',',
@@ -74,7 +80,7 @@ def main(upstream, arguments):
         version = options.parse_known_args(arguments)[0].ver
         descriptor = Path(directory) / 'bar-descriptor.xml'
         write_descriptor(descriptor, version)
-        subprocess.run([sys.executable, str(packer), '--pkg', PACKAGE, *arguments,
+        subprocess.run([sys.executable, str(packer), '--pkg', PACKAGE, '--no-wrapper', *arguments,
                         '--asset', f'{descriptor}:{DESCRIPTOR}'], check=True)
 
 

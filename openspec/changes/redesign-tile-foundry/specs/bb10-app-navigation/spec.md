@@ -7,11 +7,22 @@ Expose app-wide commands through the familiar BlackBerry top menu while keeping 
 ## ADDED Requirements
 
 ### Requirement: Top application menu
-The app SHALL keep the application menu hidden until the player swipes down from the top edge. The open menu SHALL appear above the title bar, push the game content down, and show About on the left and Settings on the right. Swiping up or tapping below the menu SHALL dismiss it.
+The app SHALL keep the application menu hidden until the player swipes down from the top edge. The open menu SHALL push the game content down and show About and Settings. Swiping up or tapping below the menu SHALL dismiss it.
 
 #### Scenario: Visit Settings
 - **WHEN** a player opens the top menu and taps Settings
 - **THEN** the Settings page opens with a Back control that returns to the current game
+
+### Requirement: Left game menu
+The bottom-left menu control SHALL open a drawer from the left containing vertically stacked New game and Scores items. The drawer SHALL close when a player swipes it left, taps the close control, or taps outside it.
+
+#### Scenario: Start a new game
+- **WHEN** a player opens the left drawer and taps New game
+- **THEN** the menu closes and a fresh board opens with the current score reset
+
+#### Scenario: View scores
+- **WHEN** a player opens the left drawer and taps Scores
+- **THEN** the Scores page shows the current score and the highest score saved locally, with a Back control that returns to the current game
 
 ### Requirement: Save appearance and motion preferences
 Settings SHALL provide Light and Dark themes and a reduced-motion option. Changes SHALL apply immediately and persist across relaunches in the app's local storage.

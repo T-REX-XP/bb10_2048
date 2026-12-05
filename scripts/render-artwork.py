@@ -66,15 +66,25 @@ def splash(width, height, app_mark, studio_mark):
 
 
 def atlas(weight):
-    face = font(48, weight)
-    result = bytearray()
-    for code in range(32, 127):
-        letter = chr(code)
-        glyph = Image.new('L', (56, 60))
-        ImageDraw.Draw(glyph).text((0, 41), letter, font=face, fill=255, anchor='ls')
-        result.append(ceil(face.getlength(letter)))
-        result.extend(glyph.tobytes())
+    letters = [chr(code) for code in range(32, 127)]
+    metrics = font(48, weight)
+    result = bytearray(ceil(metrics.getlength(letter)) for letter in letters)
+    for size, width, height, baseline in ((24, 28, 30, 21), (48, 56, 60, 41), (96, 112, 120, 82)):
+        face = font(size, weight)
+        for letter in letters:
+            glyph = Image.new('L', (width, height))
+            ImageDraw.Draw(glyph).text((0, baseline), letter, font=face, fill=255, anchor='ls')
+            result.extend(glyph.tobytes())
     return result
+
+
+def render_menu_icons():
+    source = (ART / 'menu-icons.svg').read_text(encoding='utf-8')
+    for size in (48, 64, 80, 96):
+        sheet = vector(source, size * 6, size)
+        masks = [sheet.crop((index * size, 0, (index + 1) * size, size)).getchannel('A').tobytes()
+                 for index in range(6)]
+        (ART / f'menu-icons-{size}.bin').write_bytes(b''.join(masks))
 
 
 def main():
@@ -88,6 +98,7 @@ def main():
         (ART / f'{basename}.rgba').write_bytes(vector(svg, size, size).tobytes())
     for name, weight in [('medium', 550), ('bold', 800)]:
         (ART / f'manrope-{name}.bin').write_bytes(atlas(weight))
+    render_menu_icons()
 
 
 if __name__ == '__main__':

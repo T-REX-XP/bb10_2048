@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: ['**']
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       app_world_mode:
@@ -13,7 +13,7 @@ on:
         default: none
         options: [none, upload, release]
       version:
-        description: MAJOR.MINOR.PATCH for a manual App World deployment
+        description: MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.BUILD for a manual App World deployment
         type: string
 
 permissions:
@@ -55,11 +55,15 @@ jobs:
           else
             exit 0
           fi
-          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo 'Expected MAJOR.MINOR.PATCH (or vMAJOR.MINOR.PATCH for a tag).' >&2
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?$ ]]; then
+            echo 'Expected MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.BUILD.' >&2
             exit 1
           fi
-          echo "BB10_VERSION=$version.0" >> "$GITHUB_ENV"
+          if [[ "$version" == *.*.*.* ]]; then
+            echo "BB10_VERSION=$version" >> "$GITHUB_ENV"
+          else
+            echo "BB10_VERSION=$version.0" >> "$GITHUB_ENV"
+          fi
       - name: Copy ARM SDK link libraries
         shell: bash
         env:

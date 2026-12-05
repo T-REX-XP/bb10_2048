@@ -1,8 +1,8 @@
 use bbui_core::{canvas::Canvas, color::rgb};
 
-use crate::app::{Action, App, Page, Theme, MOVE_MS, REVEAL_MS, VERSION};
+use crate::app::{Action, App, Menu, Page, Theme, MOVE_MS, REVEAL_MS, VERSION};
 use crate::game::Direction;
-use crate::graphics::{box_fill, line, mark, Font, Rect};
+use crate::graphics::{box_fill, mark, Font, Icon, Rect};
 
 struct Palette {
     background: u32,
@@ -51,40 +51,66 @@ pub struct Layout {
     board: Rect,
     header: Rect,
     back: Rect,
-    new_game: Rect,
 }
 
 impl Layout {
     pub fn new(width: i32, height: i32) -> Self {
         let s = |units: i32| ((width * units + 360) / 720).max(1);
         let header = Rect::new(0, 0, width, s(76));
-        let side = (width - s(60)).min(height - s(264)) / 4 * 4;
-        let used = s(168) + side;
-        let top = header.bottom() + ((height - header.h - used) / 2).max(0);
-        let board = Rect::new((width - side) / 2, top + s(90), side, side);
         Self {
             width,
             height,
-            board,
+            board: Self::game_board(width, height, 0),
             header,
             back: Rect::new(0, header.y, s(100), header.h),
-            new_game: Rect::new(
-                board.right() - s(184),
-                board.bottom() + s(16),
-                s(184),
-                s(59),
-            ),
         }
+    }
+
+    fn game_board(width: i32, height: i32, menu_height: i32) -> Rect {
+        let s = |units: i32| ((width * units + 360) / 720).max(1);
+        let available = height - menu_height;
+        let side = (width - s(60)).min(available - s(160)) / 4 * 4;
+        let top = menu_height + (available - side - s(140)) / 2;
+        Rect::new((width - side) / 2, top + s(88), side, side)
     }
 
     fn s(&self, units: i32) -> i32 {
         ((self.width * units + 360) / 720).max(1)
     }
 
-    fn menu_slots(&self) -> [Rect; 2] {
+    fn top_menu_items(&self) -> [(Rect, Action, &'static [u8]); 2] {
         let w = self.s(132);
         let h = self.s(108);
-        [Rect::new(0, 0, w, h), Rect::new(self.width - w, 0, w, h)]
+        [
+            (Rect::new(0, 0, w, h), Action::Show(Page::About), b"About"),
+            (
+                Rect::new(self.width - w, 0, w, h),
+                Action::Show(Page::Settings),
+                b"Settings",
+            ),
+        ]
+    }
+
+    fn side_menu_button(&self) -> Rect {
+        Rect::new(0, self.height - self.s(62), self.s(102), self.s(62))
+    }
+
+    fn sidebar(&self) -> Rect {
+        Rect::new(0, 0, self.s(296), self.height)
+    }
+
+    fn side_menu_items(&self) -> [(Rect, Action, &'static [u8]); 2] {
+        let w = self.sidebar().w;
+        let row = self.s(84);
+        let top = self.s(18);
+        [
+            (Rect::new(0, top, w, row), Action::Restart, b"New game"),
+            (
+                Rect::new(0, top + row, w, row),
+                Action::Show(Page::Scores),
+                b"Scores",
+            ),
+        ]
     }
 
     fn settings_controls(&self) -> [Rect; 3] {
@@ -105,18 +131,20 @@ impl Layout {
         let (dx, dy) = (end.0 - start.0, end.1 - start.1);
         let threshold = self.s(25);
         if app.page == Page::Game
-            && !app.menu
+            && app.menu != Some(Menu::Top)
             && start.1 < self.s(24)
             && dy >= threshold
             && dy > dx.abs()
         {
-            return Some(Action::OpenMenu);
+            return Some(Action::OpenMenu(Menu::Top));
         }
-        if app.menu && dy <= -threshold && -dy > dx.abs() {
+        if (app.menu == Some(Menu::Top) && dy <= -threshold && -dy > dx.abs())
+            || (app.menu == Some(Menu::Side) && dx <= -threshold && -dx > dy.abs())
+        {
             return Some(Action::Dismiss);
         }
         if dx.abs().max(dy.abs()) >= threshold {
-            if app.page != Page::Game || app.menu || !self.board.contains(start) {
+            if app.page != Page::Game || app.menu.is_some() || !self.board.contains(start) {
                 return None;
             }
             return Some(Action::Move(if dx.abs() >= dy.abs() {
@@ -150,20 +178,25 @@ impl Layout {
             }
             return None;
         }
-        if app.menu {
-            for (slot, page) in self
-                .menu_slots()
-                .into_iter()
-                .zip([Page::About, Page::Settings])
-            {
-                if tapped(slot) {
-                    return Some(Action::Show(page));
-                }
+        let items = match app.menu {
+            Some(Menu::Top) => self.top_menu_items(),
+            Some(Menu::Side) => self.side_menu_items(),
+            None => return tapped(self.side_menu_button()).then_some(Action::OpenMenu(Menu::Side)),
+        };
+        for (slot, action, _) in items {
+            if tapped(slot) {
+                return Some(action);
             }
-            let bottom = self.menu_slots()[0].bottom();
-            return (start.1 >= bottom && end.1 >= bottom).then_some(Action::Dismiss);
         }
-        tapped(self.new_game).then_some(Action::Restart)
+        let dismiss = match app.menu {
+            Some(Menu::Top) => start.1 >= self.s(108) && end.1 >= self.s(108),
+            Some(Menu::Side) => {
+                tapped(self.side_menu_button())
+                    || (!self.sidebar().contains(start) && !self.sidebar().contains(end))
+            }
+            None => false,
+        };
+        dismiss.then_some(Action::Dismiss)
     }
 
     fn tile(&self, board: Rect, index: usize) -> Rect {
@@ -186,22 +219,34 @@ impl Layout {
             0,
             p.background,
         );
-        match app.page {
-            Page::Game => self.draw_board(cv, app, now, &p),
-            Page::Settings => self.draw_settings(cv, app, &p),
-            Page::About => self.draw_about(cv, &p),
-        }
-        self.draw_header(cv, app, &p);
-        if app.menu {
-            self.draw_menu(cv);
-        }
+        let title: &[u8] = match app.page {
+            Page::Game => {
+                self.draw_board(cv, app, now, &p);
+                match app.menu {
+                    Some(Menu::Top) => self.draw_top_menu(cv),
+                    Some(Menu::Side) => self.draw_sidebar(cv, &p),
+                    None => self.draw_side_menu_button(cv, p.text, false),
+                }
+                return;
+            }
+            Page::Settings => {
+                self.draw_settings(cv, app, &p);
+                b"Settings"
+            }
+            Page::About => {
+                self.draw_about(cv, &p);
+                b"About"
+            }
+            Page::Scores => {
+                self.draw_scores(cv, app, &p);
+                b"Scores"
+            }
+        };
+        self.draw_header(cv, title, &p);
     }
 
-    fn draw_header(&self, cv: &mut Canvas<'_>, app: &App, p: &Palette) {
-        let header = Rect {
-            y: self.menu_offset(app),
-            ..self.header
-        };
+    fn draw_header(&self, cv: &mut Canvas<'_>, title: &[u8], p: &Palette) {
+        let header = self.header;
         box_fill(cv, header, 0, p.surface);
         box_fill(
             cv,
@@ -210,120 +255,84 @@ impl Layout {
             p.rim,
         );
         let y = header.center().1;
-        let weight = self.s(4);
-        if app.page == Page::Game {
-            let size = self.s(46);
-            mark(cv, Rect::new(self.s(28), y - size / 2, size, size), false);
-            Font::Bold.draw(cv, (self.s(90), y), b"Tile Foundry", self.s(29), p.text);
-        } else {
-            line(
-                cv,
-                (self.s(46), y - self.s(12)),
-                (self.s(34), y),
-                weight,
-                p.accent,
-            );
-            line(
-                cv,
-                (self.s(34), y),
-                (self.s(46), y + self.s(12)),
-                weight,
-                p.accent,
-            );
-            let title: &[u8] = if app.page == Page::Settings {
-                b"Settings"
-            } else {
-                b"About"
-            };
-            Font::Bold.draw(cv, (self.s(89), y), title, self.s(29), p.text);
-        }
+        Icon::Back.draw(cv, (self.s(40), y), p.text);
+        Font::Bold.draw(cv, (self.s(89), y), title, self.s(29), p.text);
     }
 
     fn menu_offset(&self, app: &App) -> i32 {
-        if app.menu {
-            self.menu_slots()[0].h
+        if app.menu == Some(Menu::Top) {
+            self.s(108)
         } else {
             0
         }
     }
 
-    fn draw_menu(&self, cv: &mut Canvas<'_>) {
-        let [about, settings] = self.menu_slots();
+    fn draw_top_menu(&self, cv: &mut Canvas<'_>) {
+        let height = self.s(108);
         let surface = rgb(18, 18, 18);
         let ink = rgb(246, 246, 246);
-        box_fill(cv, Rect::new(0, 0, self.width, about.h), 0, surface);
+        box_fill(cv, Rect::new(0, 0, self.width, height), 0, surface);
         box_fill(
             cv,
-            Rect::new(0, about.h - self.s(1), self.width, self.s(1)),
+            Rect::new(0, height - self.s(1), self.width, self.s(1)),
             0,
             rgb(55, 55, 55),
         );
-        for (rect, title) in [(about, b"About".as_slice()), (settings, b"Settings")] {
+        for (rect, action, title) in self.top_menu_items() {
             let (x, _) = rect.center();
-            let y = self.s(38);
-            let radius = self.s(19);
-            if title == b"About" {
-                let circle = Rect::new(x - radius, y - radius, radius * 2, radius * 2);
-                box_fill(cv, circle, radius, ink);
-                box_fill(cv, circle.inset(self.s(3)), radius, surface);
-                box_fill(
-                    cv,
-                    Rect::new(x - self.s(2), y - self.s(10), self.s(4), self.s(4)),
-                    self.s(2),
-                    ink,
-                );
-                box_fill(
-                    cv,
-                    Rect::new(x - self.s(2), y - self.s(3), self.s(4), self.s(13)),
-                    self.s(2),
-                    ink,
-                );
-            } else {
-                let d = self.s(15);
-                let diagonal = self.s(11);
-                let weight = self.s(7);
-                for (dx, dy) in [
-                    (-d, 0),
-                    (d, 0),
-                    (0, -d),
-                    (0, d),
-                    (-diagonal, -diagonal),
-                    (-diagonal, diagonal),
-                    (diagonal, -diagonal),
-                    (diagonal, diagonal),
-                ] {
-                    box_fill(
-                        cv,
-                        Rect::new(x + dx - weight / 2, y + dy - weight / 2, weight, weight),
-                        self.s(1),
-                        ink,
-                    );
-                }
-                let rim = self.s(15);
-                box_fill(cv, Rect::new(x - rim, y - rim, rim * 2, rim * 2), rim, ink);
-                let hole = self.s(7);
-                box_fill(
-                    cv,
-                    Rect::new(x - hole, y - hole, hole * 2, hole * 2),
-                    hole,
-                    surface,
-                );
-            }
+            self.draw_menu_icon(cv, (x, self.s(38)), action, ink);
             Font::Medium.center(cv, (x, self.s(80)), title, self.s(22), ink);
         }
     }
 
+    fn draw_sidebar(&self, cv: &mut Canvas<'_>, p: &Palette) {
+        let panel = self.sidebar();
+        // Dim the covered game while leaving its state visible beside the panel.
+        for row in cv.px.chunks_exact_mut(cv.stride).take(cv.h) {
+            for pixel in &mut row[panel.w as usize..cv.w] {
+                *pixel = 0xff00_0000 | ((*pixel & 0x00fe_fefe) >> 1);
+            }
+        }
+        box_fill(cv, panel, 0, p.surface);
+        for (rect, action, title) in self.side_menu_items() {
+            let (_, y) = rect.center();
+            self.draw_menu_icon(cv, (self.s(47), y), action, p.text);
+            Font::Bold.draw(cv, (self.s(84), y), title, self.s(27), p.text);
+            box_fill(
+                cv,
+                Rect::new(
+                    self.s(24),
+                    rect.bottom() - self.s(1),
+                    panel.w - self.s(48),
+                    self.s(1),
+                ),
+                0,
+                p.rim,
+            );
+        }
+        self.draw_side_menu_button(cv, p.text, true);
+    }
+
+    fn draw_side_menu_button(&self, cv: &mut Canvas<'_>, ink: u32, open: bool) {
+        let (_, y) = self.side_menu_button().center();
+        let icon = if open { Icon::Back } else { Icon::Menu };
+        icon.draw(cv, (self.s(34), y), ink);
+    }
+
+    fn draw_menu_icon(&self, cv: &mut Canvas<'_>, center: (i32, i32), action: Action, ink: u32) {
+        let icon = match action {
+            Action::Restart => Icon::NewGame,
+            Action::Show(Page::Scores) => Icon::Scores,
+            Action::Show(Page::About) => Icon::About,
+            Action::Show(Page::Settings) => Icon::Settings,
+            _ => return,
+        };
+        icon.draw(cv, center, ink);
+    }
+
     fn draw_board(&self, cv: &mut Canvas<'_>, app: &App, now: u32, p: &Palette) {
         let game = &app.game;
-        let offset = self.menu_offset(app);
-        let board = Rect {
-            y: self.board.y + offset,
-            ..self.board
-        };
-        let button = Rect {
-            y: self.new_game.y + offset,
-            ..self.new_game
-        };
+        let board = Self::game_board(self.width, self.height, self.menu_offset(app));
         let mut digits = [0; 20];
         let score = decimal(game.score(), &mut digits);
         let score_size = self
@@ -422,9 +431,33 @@ impl Layout {
         } else {
             b"Swipe to move"
         };
-        Font::Bold.draw(cv, (board.x, button.center().1), status, self.s(23), p.text);
-        box_fill(cv, button, self.s(12), p.accent);
-        Font::Bold.center(cv, button.center(), b"New game", self.s(22), p.on_accent);
+        Font::Bold.center(
+            cv,
+            (self.width / 2, board.bottom() + self.s(32)),
+            status,
+            self.s(23),
+            p.text,
+        );
+    }
+
+    fn draw_scores(&self, cv: &mut Canvas<'_>, app: &App, p: &Palette) {
+        let x = self.board.x + self.s(24);
+        let mut top = self.header.bottom() + self.s(36);
+        for (label, score, color) in [
+            (b"Current score".as_slice(), app.game.score(), p.text),
+            (b"Best score", app.preferences.best_score, p.accent),
+        ] {
+            let card = Rect::new(self.board.x, top, self.board.w, self.s(124));
+            box_fill(cv, card, self.s(15), p.surface);
+            Font::Medium.draw(cv, (x, top + self.s(32)), label, self.s(22), p.muted);
+            let mut digits = [0; 20];
+            let score = decimal(score, &mut digits);
+            let size = self
+                .s(48)
+                .min((card.w - self.s(48)) * 48 / Font::Bold.width(score, 48).max(1));
+            Font::Bold.draw(cv, (x, top + self.s(81)), score, size, color);
+            top = card.bottom() + self.s(16);
+        }
     }
 
     fn draw_tile(&self, cv: &mut Canvas<'_>, rect: Rect, value: u32, p: &Palette) {
@@ -632,7 +665,7 @@ mod tests {
         ] {
             let layout = Layout::new(w, h);
             let mut app = App::new(1, Preferences::default());
-            for rect in [layout.board, layout.new_game, layout.settings_controls()[2]] {
+            for rect in [layout.board, layout.settings_controls()[2]] {
                 assert!(rect.x >= 0 && rect.right() <= w && rect.y >= 0 && rect.bottom() <= h);
             }
             let (x, y) = layout.board.center();
@@ -649,30 +682,64 @@ mod tests {
             }
             assert_eq!(
                 layout.gesture(&app, (x, 0), (x, 110)),
-                Some(Action::OpenMenu)
+                Some(Action::OpenMenu(Menu::Top))
             );
-            let header_tap = (w - layout.s(45), layout.header.h / 2);
-            assert_eq!(layout.gesture(&app, header_tap, header_tap), None);
+            let top_items = layout.top_menu_items();
+            let [restart, scores] = layout.side_menu_items();
+            for (slot, _, _) in top_items.into_iter().chain([restart, scores]) {
+                let center = slot.center();
+                assert_eq!(layout.gesture(&app, center, center), None);
+            }
             assert_eq!(layout.menu_offset(&app), 0);
-            app.dispatch(Action::OpenMenu, 0);
-            assert_eq!(layout.menu_slots()[0].y, 0);
-            assert_eq!(layout.menu_offset(&app), layout.menu_slots()[0].h);
+            app.dispatch(Action::OpenMenu(Menu::Top), 0);
+            assert_eq!(layout.menu_offset(&app), top_items[0].0.h);
+            let open_board = Layout::game_board(w, h, layout.menu_offset(&app));
+            assert!(open_board.y - layout.s(76) >= layout.menu_offset(&app));
+            assert!(open_board.bottom() + layout.s(48) <= h);
             assert_eq!(
                 layout.gesture(&app, (x, 110), (x, 0)),
                 Some(Action::Dismiss)
             );
             assert_eq!(layout.gesture(&app, (x, y), (x, y)), Some(Action::Dismiss));
-            let blank = (w / 2, layout.menu_slots()[0].h / 2);
+            let blank = (w / 2, top_items[0].0.h / 2);
             assert_eq!(layout.gesture(&app, blank, blank), None);
-            let about = layout.menu_slots()[0].center();
+            for (slot, expected, _) in top_items {
+                let center = slot.center();
+                assert_eq!(layout.gesture(&app, center, center), Some(expected));
+            }
             assert_eq!(
-                layout.gesture(&app, about, about),
-                Some(Action::Show(Page::About))
+                layout.gesture(&app, restart.0.center(), restart.0.center()),
+                None
             );
-            let settings = layout.menu_slots()[1].center();
             assert_eq!(
-                layout.gesture(&app, settings, settings),
-                Some(Action::Show(Page::Settings))
+                layout.gesture(&app, scores.0.center(), scores.0.center()),
+                Some(Action::Dismiss)
+            );
+            app.dispatch(Action::Dismiss, 0);
+            let button = layout.side_menu_button().center();
+            let open_side = layout.gesture(&app, button, button);
+            assert_eq!(open_side, Some(Action::OpenMenu(Menu::Side)));
+            app.dispatch(open_side.unwrap(), 0);
+            assert_eq!(layout.menu_offset(&app), 0);
+            assert_eq!(restart.0.x, 0);
+            assert_eq!(scores.0.x, 0);
+            assert_eq!(restart.0.bottom(), scores.0.y);
+            assert!(scores.0.right() < w / 2);
+            for (slot, expected, _) in [restart, scores] {
+                let center = slot.center();
+                assert_eq!(layout.gesture(&app, center, center), Some(expected));
+            }
+            assert_eq!(layout.gesture(&app, button, button), Some(Action::Dismiss));
+            assert_eq!(layout.gesture(&app, (x, y), (x, y)), Some(Action::Dismiss));
+            assert_eq!(
+                layout.gesture(&app, (x, y), (x - 100, y)),
+                Some(Action::Dismiss)
+            );
+            app.dispatch(Action::Show(Page::Scores), 0);
+            let back = layout.back.center();
+            assert_eq!(
+                layout.gesture(&app, back, back),
+                Some(Action::Show(Page::Game))
             );
             app.dispatch(Action::Show(Page::Settings), 0);
             let theme = layout.settings_controls()[1].center();
@@ -695,10 +762,33 @@ mod tests {
             };
             for theme in [Theme::Light, Theme::Dark] {
                 app.preferences.theme = theme;
-                for page in [Page::Game, Page::Settings, Page::About] {
+                app.dispatch(Action::Show(Page::Game), 0);
+                app.dispatch(Action::OpenMenu(Menu::Side), 0);
+                layout.draw(&mut cv, &app, 0);
+                assert_eq!(cv.px[0], theme.palette().surface);
+                assert_ne!(cv.px[w as usize - 1], theme.palette().background);
+                assert_eq!(cv.px[w as usize - 1] >> 24, 255);
+                // The New game glyph includes partial coverage over the drawer surface.
+                let center = layout.side_menu_items()[0].0.center().1 as usize;
+                let glyph_row = &cv.px[center * stride..][..layout.s(68) as usize];
+                let palette = theme.palette();
+                assert!(glyph_row
+                    .iter()
+                    .any(|&pixel| pixel != palette.text && pixel != palette.surface));
+                app.dispatch(Action::Dismiss, 0);
+                for page in [Page::Game, Page::Settings, Page::About, Page::Scores] {
                     app.page = page;
                     layout.draw(&mut cv, &app, 0);
                     assert!(cv.px.contains(&theme.palette().accent));
+                    let palette = theme.palette();
+                    assert_eq!(
+                        cv.px[0],
+                        if page == Page::Game {
+                            palette.background
+                        } else {
+                            palette.surface
+                        }
+                    );
                 }
             }
             assert!(cv

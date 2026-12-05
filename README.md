@@ -1,6 +1,6 @@
 # Tile Foundry
 
-Tile Foundry is a Rust number-merging puzzle for ARM BlackBerry 10 handsets. Swipe on the board to slide its tiles. Equal neighbors merge and add to your score. Reach 2048 and keep playing until the board has no moves left. Tap **New game** to start over. Swipe down from the top bezel to reveal **About** and **Settings**. Swipe up or tap below the menu to close it. Settings lets you choose Light or Dark and reduce motion. Those choices persist locally.
+Tile Foundry is a Rust number-merging puzzle for ARM BlackBerry 10 handsets. Swipe on the board to slide its tiles. Equal neighbors merge and add to your score. Reach 2048 and keep playing until the board has no moves left. Tap the menu icon at the bottom-left to open the left drawer with **New game** and **Scores**. Scores shows the current game score and your local best. Swipe down from the top bezel for **About** and **Settings**. Settings lets you choose Light or Dark and reduce motion. Those choices persist locally.
 
 | Handset family | Game and splash surface | Launcher tile |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ The output is `dist/tile-foundry.bar`. The executable and compiler output are in
 
 Branch pushes, pull requests, and manual runs of **Build and release BB10** run the host tests and build the ARM BAR. Download `tile-foundry-bb10-arm` from the workflow run for the BAR and its SHA-256 checksum. The hosted runner copies the two link libraries from a pinned [BB10 toolchain image](https://github.com/xiazy/blackberry10-toolchain).
 
-Push a `vMAJOR.MINOR.PATCH` tag to publish the verified BAR to GitHub Releases and BlackCurrant App World. For example, `v2.0.1` builds BAR version `2.0.1.0`. App World authenticates with the `BB_WORLD_TOKEN` repository secret scoped to the `game2048.blackcurrant.cloud` listing. The BAR includes a native application descriptor so App World can map splash sizes to devices. App World reads the OS requirement from the package manifest and preserves the listing's minimum OS setting.
+Push a `vMAJOR.MINOR.PATCH.BUILD` tag to publish the verified BAR to GitHub Releases and BlackCurrant App World. For example, `v2.0.0.7` builds BAR version `2.0.0.7`. Three-part tags are also supported and use build number `0`. App World authenticates with the `BB_WORLD_TOKEN` repository secret scoped to the `game2048.blackcurrant.cloud` listing. The BAR includes a native application descriptor so App World can map splash sizes to devices. App World reads the OS requirement from the package manifest and preserves the listing's minimum OS setting.
 
 Manual runs from `main` can select `upload` to store a draft in App World or `release` to publish it. Enter a version higher than the versions already stored for the listing. The `none` option builds a GitHub Actions artifact only.
 
