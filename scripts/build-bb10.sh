@@ -13,7 +13,7 @@ sdl_dir=$(realpath -m "${BB10_SDL_LIB:-$toolchain/sdl}")
 nightly=nightly-2026-12-04
 spec="$upstream/toolkit/spec"
 app=tile-foundry
-version="${BB10_VERSION:-2.0.0.0}"
+version="${BB10_VERSION:-2.0.0.8}"
 export BB10_VERSION="$version"
 
 for library in libc.so.3 libsocket.so.3; do
