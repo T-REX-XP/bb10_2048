@@ -134,6 +134,7 @@ jobs:
        (inputs.app_world_mode == 'upload' || inputs.app_world_mode == 'release'))
     needs: package
     runs-on: ubuntu-24.04
+    environment: prod
     timeout-minutes: 18
     concurrency:
       group: app-world-tile-foundry
@@ -147,7 +148,7 @@ jobs:
           path: dist
       - name: Upload the verified BAR to App World
         env:
-          BB_WORLD_LISTING_ID: b78a349c-49db-4eaf-ad43-cdf41ef6f278
+          BB_WORLD_LISTING_ID: ${{ vars.BB_WORLD_LISTING_ID }}
           BB_WORLD_TOKEN: ${{ secrets.BB_WORLD_TOKEN }}
           BB_WORLD_MODE: ${{ github.event_name == 'push' && 'release' || inputs.app_world_mode }}
         run: |

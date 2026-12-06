@@ -95,7 +95,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     token = os.environ.get('BB_WORLD_TOKEN')
     if not token:
-        raise SystemExit('Missing BB_WORLD_TOKEN repository secret')
+        raise SystemExit('Missing BB_WORLD_TOKEN in the GitHub Actions prod environment')
     try:
         deploy(AppWorld(token), os.environ.get('BB_WORLD_LISTING_ID', ''), args.bar, args.mode)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
