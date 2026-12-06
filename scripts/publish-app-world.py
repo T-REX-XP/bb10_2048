@@ -43,8 +43,11 @@ class AppWorld:
                 return json.load(response) if decode else None
         except HTTPError as error:
             raise RuntimeError(f'App World {method} returned HTTP {error.code}') from None
-        except (URLError, TimeoutError):
-            raise RuntimeError(f'App World {method} could not reach its destination') from None
+        except TimeoutError:
+            raise RuntimeError(f'App World {method} timed out') from None
+        except URLError as error:
+            reason = type(error.reason).__name__
+            raise RuntimeError(f'App World {method} could not connect ({reason})') from None
 
 
 def deploy(api, listing, bar, mode):
@@ -55,8 +58,14 @@ def deploy(api, listing, bar, mode):
     if f'Package-Name: {PACKAGE}' not in manifest:
         raise ValueError(f'BAR does not belong to {PACKAGE}')
 
+    print('Checking the App World publish token and listing', flush=True)
+    identity = api.request('GET', f'{ORIGIN}/api/ci/listing')['listing']
+    if identity.get('id') != listing or identity.get('packageIdentity') != PACKAGE:
+        raise ValueError('App World token does not match the configured Tile Foundry listing')
+
     endpoint = f'{ORIGIN}/api/ci/listings/{listing}/publishes'
     size = bar.stat().st_size
+    print('Reserving the App World upload', flush=True)
     reserved = api.request('POST', endpoint, headers={'Content-Type': 'application/json'},
                            data=json.dumps({'sizeBytes': size, 'mode': mode}).encode())
     publish_id = reserved.get('publishId', '')
